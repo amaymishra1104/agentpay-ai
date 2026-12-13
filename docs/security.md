@@ -1,166 +1,143 @@
-# AgentPay Security Architecture & Payment Hardening
+# AgentPay Security Architecture & Threat Model
 
 ## Overview
-AgentPay is an autonomous AI agent commerce platform designed with rigorous defense-in-depth principles. This document details the cryptographic protocols, server-authoritative identity models, cross-tenant isolation mechanisms, and payment-hardening guarantees enforced across the backend and frontend systems.
+
+AgentPay separates LLM shopping reasoning from deterministic backend authorization. This document describes the security controls implemented in the backend, the threat model and explicit demo limitations, and the exact test files verifying each control.
 
 ---
 
-## 1. Server-Authoritative Customer Identity
+## Threat Model & Limitations
 
-### Threat Addressed
-- **Client Impersonation**: Malicious clients or compromised frontends asserting arbitrary `customer_id` parameters in query strings or JSON request payloads to manipulate other customers' carts, inspect order history, or hijack deliveries.
+AgentPay is a demonstration platform. Its security perimeter enforces server-authoritative authorization **within the assumptions below**:
 
-### Implementation
-- **Cryptographic Session Tokens**: All requests interacting with customer-scoped data must present a signed HMAC-SHA256 token in the standard HTTP `Authorization: Bearer <session_token>` header.
-- **Session Issuance (`POST /api/v1/auth/session`)**:
-  - The server generates a base64url-encoded payload containing `customer_id`, issued-at timestamp (`iat`), and expiration timestamp (`exp`).
-  - The payload is cryptographically signed using the server-secret key (`SESSION_SECRET`).
-  - Tokens expire after 24 hours (86,400 seconds) by default.
-- **FastAPI Authentication Dependency (`Depends(get_authenticated_customer_id)`)**:
-  - Validates cryptographic signatures using constant-time comparison (`hmac.compare_digest`).
-  - Enforces expiration timestamps against UTC system time.
-  - Resolves the caller's server-authoritative `customer_id`. Any client-supplied `customer_id` in request query strings or request bodies is strictly ignored or rejected.
+1. **Demo Persona Selection vs. Authentication:** Customers (`c_demo_001`, `c_demo_002` in `data/customers.json`) are pre-seeded demo personas selected from a UI switcher rather than password-authenticated accounts or federated IdP identities. `POST /api/v1/auth/session` and `POST /api/v1/auth/token` verify that `customer_id` exists in `data/customers.json` (returning `401` for unknown IDs) and issue an HMAC-SHA256 signed token. That token proves which demo persona was selected and is what the backend uses to authorize every protected action.
+2. **Razorpay Test Mode Only:** Payment integration targets Razorpay test mode (`RAZORPAY_MODE=test`), with a local sandbox fallback when Razorpay keys are absent and `mock_upi` / `mock_card` options for offline testing.
+3. **Single-Host Persistence & File Locks:** Relational records live in SQLite (`agentpay.db` by default) and inventory lives in `data/products.json` protected by `data/products.json.lock`. The `O_CREAT | O_EXCL` file lock provides mutual exclusion on a single host only.
+4. **Demo Spending Caps:** Per-transaction (`MAX_TRANSACTION_INR=80000`) and daily UTC (`DAILY_SPEND_LIMIT_INR=200000`) spending limits are configurable demo constants enforced at the application layer.
+5. **LLM Provider & Fallback:** The agent routes to Groq (`GROQ_MODEL`, default `openai/gpt-oss-120b`) when `LLM_PROVIDER=groq`, and otherwise falls back to the deterministic `MockBuyerModel`.
+6. **In-Memory Rate Limiting:** The per-IP sliding-window rate limiter on `/auth/session` and `/auth/token` (`20` requests / `60` seconds per peer IP) is stored in process memory and applies to a single backend instance only.
 
 ---
 
-## 2. Resource Ownership & Cross-Tenant Access Control
+## 1. Server-Authoritative Persona Identity & Secret Hygiene
 
 ### Threat Addressed
-- **Cross-Tenant Horizontal Privilege Escalation**: Customer B accessing, modifying, checking out, cancelling, or returning Customer A's carts or orders.
+- **Client Impersonation & Weak Default Secrets:** Clients asserting arbitrary `customer_id` values in request bodies or query strings, or deployments running with predictable hardcoded signing secrets.
 
-### Access Control Matrix
+### Implementation (`app/config.py`, `app/services/auth_service.py`, `app/api/routes/auth.py`)
+- **Session Secret Startup Validation (`app/config.py`):**
+  - The legacy hardcoded default secret has been removed.
+  - When `ENVIRONMENT` (or `APP_ENV`) is `"development"` or `"test"` and `SESSION_SECRET` is unset, `Settings` generates a random per-process secret via `secrets.token_urlsafe(48)` and logs a warning that tokens will not survive a restart.
+  - In any other environment, startup raises a `ValueError` if `SESSION_SECRET` is missing, shorter than 32 characters, or equals the legacy default string.
+- **Persona Validation & Rate Limiting (`app/api/routes/auth.py`):**
+  - `POST /api/v1/auth/session` and `POST /api/v1/auth/token` rate-limit requests per client IP via `InMemoryIPRateLimiter` (`429 Too Many Requests` with `Retry-After`).
+  - Both endpoints check `is_valid_demo_customer(customer_id)` against `data/customers.json` and reject unknown IDs with `401 Unauthorized`.
+- **HMAC-SHA256 Verification (`get_authenticated_customer_id`):**
+  - Extracts `Authorization: Bearer <token>` (or `X-Session-Token`), verifies the signature with `hmac.compare_digest`, checks `exp`, and returns the authoritative `customer_id`.
+  - Any `customer_id` in JSON payloads or query parameters is ignored or overwritten.
 
-| Endpoint | Operation | Security Enforcement | Violation Result |
+### Covered By Tests
+- `backend/tests/test_config_security.py`
+- `backend/tests/test_auth_api.py`
+- `backend/tests/test_security_hardening.py`
+
+---
+
+## 2. Trusted Tool-Call Argument Injection & Cross-Customer Isolation
+
+### Threat Addressed
+- **LLM Identity Injection & Horizontal Privilege Escalation:** Prompt injection or model hallucination causing tool calls to target another customer's `customer_id` or `cart_id`, or direct API calls targeting another customer's cart/order.
+
+### Implementation (`app/agents/graph.py`, `app/api/routes/*`, `app/services/*`)
+- **Tool-Call Guardrails (`_inject_trusted_tool_arguments`):** Before executing any LangGraph tool, `customer_id` and `cart_id` are forcefully overwritten with the authenticated session's `state.customer_id` and `state.cart_id`.
+- **Ownership Matrix (`403 Forbidden` on Mismatch):**
+
+| Endpoint | Operation | Ownership Check | Mismatch Result |
 | :--- | :--- | :--- | :--- |
-| `POST /api/v1/cart` | Create Cart | Binds new cart strictly to authenticated customer | N/A |
-| `GET /api/v1/cart/{cart_id}` | Read Cart | Enforces `cart.customer_id == auth_customer_id` | `403 Forbidden` |
-| `POST /api/v1/cart/{cart_id}/items` | Add Item | Enforces `cart.customer_id == auth_customer_id` | `403 Forbidden` |
-| `PATCH /api/v1/cart/{cart_id}/items/{id}` | Update Item | Enforces `cart.customer_id == auth_customer_id` | `403 Forbidden` |
-| `DELETE /api/v1/cart/{cart_id}/items/{id}` | Remove Item | Enforces `cart.customer_id == auth_customer_id` | `403 Forbidden` |
-| `POST /api/v1/cart/{cart_id}/checkout` | Checkout | Enforces `cart.customer_id == auth_customer_id` | `403 Forbidden` |
-| `GET /api/v1/checkout/orders` | List Orders | Filters orders strictly where `order.customer_id == auth_customer_id` | Empty / Own Only |
-| `GET /api/v1/checkout/order/{order_id}` | Read Order | Enforces `order.customer_id == auth_customer_id` | `403 Forbidden` |
-| `GET /api/v1/checkout/order/{order_id}/tracking` | Tracking | Enforces `order.customer_id == auth_customer_id` | `403 Forbidden` |
-| `POST /api/v1/checkout/order/{order_id}/cancel` | Cancel | Enforces `order.customer_id == auth_customer_id` | `403 Forbidden` |
-| `POST /api/v1/checkout/order/{order_id}/return` | Return | Enforces `order.customer_id == auth_customer_id` | `403 Forbidden` |
-| `POST /api/v1/checkout/order/{order_id}/advance-status`| Advance | Enforces `order.customer_id == auth_customer_id` | `403 Forbidden` |
-| `POST /api/v1/agent/chat` | Agent Chat | Validates session token and scopes agent memory to customer | `401 Unauthorized` |
+| `POST /api/v1/cart` | Create Cart | Binds new cart to verified `customer_id` | N/A |
+| `GET /api/v1/cart/{cart_id}` | Read Cart | `cart.customer_id == auth_customer_id` | `403 Forbidden` |
+| `POST /api/v1/cart/{cart_id}/items` | Add Item | `cart.customer_id == auth_customer_id` | `403 Forbidden` |
+| `PATCH /api/v1/cart/{cart_id}/items/{id}` | Update Item | `cart.customer_id == auth_customer_id` | `403 Forbidden` |
+| `DELETE /api/v1/cart/{cart_id}/items/{id}` | Remove Item | `cart.customer_id == auth_customer_id` | `403 Forbidden` |
+| `DELETE /api/v1/cart/{cart_id}` | Clear Cart | `cart.customer_id == auth_customer_id` | `403 Forbidden` |
+| `POST /api/v1/cart/{cart_id}/validate` | Validate Cart | `cart.customer_id == auth_customer_id` | `403 Forbidden` |
+| `POST /api/v1/cart/{cart_id}/confirm` | Confirm Cart | `cart.customer_id == auth_customer_id` | `403 Forbidden` |
+| `POST /api/v1/cart/{cart_id}/payment/create-order` | Create Payment Order | `cart.customer_id == auth_customer_id` | `403 Forbidden` |
+| `POST /api/v1/cart/{cart_id}/checkout` | Checkout | `cart.customer_id == auth_customer_id` | `403 Forbidden` |
+| `GET /api/v1/checkout/orders` | List Orders | Filtered by `Order.customer_id == auth_customer_id` | Own orders only |
+| `GET /api/v1/checkout/order/{order_id}` | Read Order | `order.customer_id == auth_customer_id` | `403 Forbidden` |
+| `GET /api/v1/checkout/order/by-cart/{cart_id}` | Read Order by Cart | `order.customer_id == auth_customer_id` | `403 Forbidden` |
+| `GET /api/v1/checkout/order/{order_id}/tracking` | Tracking | `order.customer_id == auth_customer_id` | `403 Forbidden` |
+| `POST /api/v1/checkout/order/{order_id}/cancel` | Cancel | `order.customer_id == auth_customer_id` | `403 Forbidden` |
+| `POST /api/v1/checkout/order/{order_id}/return` | Return | `order.customer_id == auth_customer_id` | `403 Forbidden` |
+| `POST /api/v1/checkout/order/{order_id}/advance-status` | Advance Status | `order.customer_id == auth_customer_id` | `403 Forbidden` |
+| `POST /api/v1/agent/chat` | Agent Chat | Requires valid token; scopes session to `auth_customer_id` | `401 Unauthorized` |
+
+### Covered By Tests
+- Identity injection: `backend/tests/test_isolation_adversarial.py`, `backend/tests/test_security_hardening.py`
+- `403` isolation: `backend/tests/test_isolation.py`, `backend/tests/test_isolation_adversarial.py`, `backend/tests/test_security_hardening.py`, `backend/tests/test_checkout_api.py`
 
 ---
 
-## 3. Razorpay Payment-Order Binding & Anti-Tampering
+## 3. Razorpay Payment-Order Binding & Amount Integrity
 
 ### Threat Addressed
-- **Cart Substitution / Amount Tampering Attack**:
-  1. Attacker initializes Razorpay payment order for a cheap item (₹299).
-  2. Attacker modifies their cart or creates a second cart with expensive items (₹8,998).
-  3. Attacker submits checkout for the expensive cart using the valid Razorpay order ID and signature from the cheap item.
+- **Cart Substitution, Client Price Tampering, & Signature Forgery:** Using a Razorpay order created for a cheaper cart to pay for a more expensive cart, or tampering with client-side prices/discounts.
 
-### Implementation (`app/services/razorpay_service.py`)
-- **Persistent `PaymentOrder` Record**:
-  - When `POST /api/v1/cart/{cart_id}/payment/create-order` is called, the server persists a record binding `razorpay_order_id` to `(cart_id, customer_id, amount_paise)`.
-  - Database schema includes a `UNIQUE` index on `payment_orders.razorpay_order_id`.
-- **Checkout Verification Pipeline (`verify_and_bind_payment_order`)**:
-  1. **Intent Lookup**: Fetches persistent `PaymentOrder` by `razorpay_order_id`.
-  2. **Customer Verification**: Asserts `payment_order.customer_id == authenticated_customer_id`.
-  3. **Cart Verification**: Asserts `payment_order.cart_id == cart.id`.
-  4. **Amount Verification**: Recalculates cart total and asserts `payment_order.amount_paise == (cart.total_inr * 100)`.
-  5. **Cryptographic Verification**: Verifies HMAC-SHA256 signature (`msg = f"{order_id}|{payment_id}"`) against `RAZORPAY_KEY_SECRET`.
+### Implementation (`app/services/cart_service.py`, `app/services/razorpay_service.py`)
+- **Server-Side Pricing:** Cart line prices, rule-based offers (`data/offers.json`), and shipping are recalculated exclusively from `data/products.json`. Client-supplied prices/discounts are ignored.
+- **Persistent `PaymentOrder` Record:** `POST /api/v1/cart/{cart_id}/payment/create-order` records `(razorpay_order_id, cart_id, customer_id, amount_paise)` in SQLite.
+- **`verify_and_bind_payment_order()` Checks:**
+  1. Confirms `razorpay_order_id` exists in `payment_orders`.
+  2. Asserts `payment_order.customer_id == customer_id`.
+  3. Asserts `payment_order.cart_id == cart.id`.
+  4. Asserts `payment_order.amount_paise == cart.total_inr * 100`.
+  5. Verifies `HMAC-SHA256(razorpay_order_id + "|" + razorpay_payment_id, razorpay_key_secret)` via `hmac.compare_digest` (when Razorpay keys are configured; sandbox test mode allows `mock_sig_` when keys are unconfigured).
+
+### Covered By Tests
+- Signature checks: `backend/tests/test_razorpay.py`, `backend/tests/test_checkout_api.py`, `backend/tests/test_security_hardening.py`
+- Amount & cart binding checks: `backend/tests/test_security_hardening.py`, `backend/tests/test_cart_api.py`
 
 ---
 
-## 4. Authoritative Webhook Processing & Replay Protection
+## 4. Fail-Closed Webhooks & Replay Deduplication
 
 ### Threat Addressed
-- **Forged Webhooks & Duplicate Delivery**: Attackers injecting fake webhook calls, or payment gateway retries causing duplicate inventory deductions or order duplications.
+- **Forged Webhooks & Duplicate Delivery:** Unsigned/spoofed webhook calls or gateway retries double-mutating orders.
 
-### Implementation (`app/services/webhook_service.py`, `POST /api/v1/webhooks/razorpay`)
-- **Signature Verification**:
-  - Validates `X-Razorpay-Signature` against the raw payload bytes using `WEBHOOK_SECRET` with constant-time comparison. Rejects unsigned or forged requests with `400 Bad Request`.
-- **Idempotency & Replay Deduplication**:
-  - Extracts unique event identifier from `X-Razorpay-Event-Id` header or JSON body `event_id`/`id` (with payload SHA-256 fallback).
-  - Attempts to insert into `webhook_events` table (enforced with `UNIQUE` constraint on `event_id`).
-  - If event already exists (or raises `IntegrityError` under concurrent execution), returns `{"status": "already_processed"}` immediately without duplicate state mutations.
-- **Event Lifecycle Handlers**:
-  - `payment.captured`: Updates `PaymentOrder` to `captured` and `Order` to `successful`.
-  - `payment.failed`: Updates status to `failed`.
-  - `refund.processed`: Marks order as `refunded` and automatically restocks inventory.
+### Implementation (`app/services/razorpay_service.py`, `app/services/webhook_service.py`, `app/api/routes/webhooks.py`)
+- **Fail-Closed Signature Verification (`verify_webhook_signature`):**
+  - `WEBHOOK_SECRET` must match the secret configured in the Razorpay dashboard.
+  - If `WEBHOOK_SECRET` is unset or blank, `verify_webhook_signature()` logs a warning and returns `False` (no fallback secret).
+  - Validates `X-Razorpay-Signature` over raw request bytes using `hmac.compare_digest`.
+- **Event Deduplication (`process_razorpay_webhook`):**
+  - Resolves `event_id` from payload `event_id`/`id`, `X-Razorpay-Event-Id`, or SHA-256 of payload bytes.
+  - Persists into `webhook_events` (`UNIQUE` index on `event_id`); duplicates return `{"status": "already_processed"}` without mutating state.
+  - Handles `payment.captured`, `payment.failed`, and `refund.processed` (which marks eligible orders `refunded` / `cancelled`).
 
----
-
-## 5. Database-Level Concurrency & Idempotency Controls
-
-### Database Constraints
-- `orders.cart_id`: `UNIQUE` constraint prevents duplicate orders for the same cart instance.
-- `orders.payment_id`: `UNIQUE` constraint prevents double-charging or reusing transaction references.
-- `payment_orders.razorpay_order_id`: `UNIQUE` constraint prevents duplicate payment intents.
-- `webhook_events.event_id`: `UNIQUE` constraint prevents re-executing webhook events.
-
-### Atomic Concurrency Handling
-- Under concurrent race conditions, any secondary thread attempting a duplicate insert triggers an `IntegrityError`. The transaction is rolled back and the existing order/event record is returned safely.
+### Covered By Tests
+- Webhook signature check (including fail-closed when unconfigured): `backend/tests/test_razorpay.py`, `backend/tests/test_config_security.py`, `backend/tests/test_security_hardening.py`
+- Webhook deduplication: `backend/tests/test_security_hardening.py`
 
 ---
 
-## 6. Spending Limits Enforcement
+## 5. Spending Limits & Human Confirmation Gates
 
-### Threat Addressed
-- **Rogue Agent Runaway Spend**: Unconstrained autonomous agent spending or accidental large purchases.
+### Implementation (`app/services/spending_limit_service.py`, `app/services/confirmation_service.py`)
+- **Spending Caps:** Enforces `MAX_TRANSACTION_INR` (`80,000` INR default) per transaction and `DAILY_SPEND_LIMIT_INR` (`200,000` INR default) across non-cancelled, non-refunded orders in the current UTC day.
+- **Confirmation Gate:** `POST /api/v1/cart/{cart_id}/confirm` hashes sorted cart items (`sku:quantity:unit_price`) and `total_inr` into `OrderConfirmation` (default `900`s expiry). Checkout rejects expired, cross-customer/cross-cart, or cart-mutated confirmation tokens with `400 Bad Request`.
 
-### Implementation (`app/services/spending_limit_service.py`)
-- **Per-Transaction Ceiling**: Maximum allowed single transaction is **₹80,000** (8,000,000 paise). Cart totals exceeding ₹80,000 are rejected at checkout.
-- **Daily Spending Limit**: Maximum aggregate spend across all successful orders for a customer within the UTC calendar day is **₹200,000** (20,000,000 paise).
-- **Real-Time Database Aggregation**: Calculates `sum(Order.total)` for all non-cancelled orders created between `start_of_day_utc` and current time.
-
----
-
-## 7. Human Confirmation Gate & Cart Invalidation
-
-### Threat Addressed
-- **Silent Cart Mutation**: Items being added or prices mutating between the time the user approves a purchase and final checkout execution.
-
-### Implementation (`app/services/confirmation_service.py`)
-- **Deterministic Cart Hashing**: Computes SHA-256 hash over sorted items: `f"{sku}:{quantity}:{unit_price}"` concatenated with `f"|total:{cart.total_inr}"`.
-- **Confirmation Request (`POST /api/v1/cart/{cart_id}/confirm`)**:
-  - Computes active cart hash.
-  - Persists `OrderConfirmation` record valid for 15 minutes.
-- **Checkout Verification**:
-  - When `confirmation_id` is supplied, recalculates active cart hash and asserts exact match.
-  - Any item addition, removal, quantity change, or discount alteration invalidates the confirmation with `400 Bad Request`.
-  - On successful checkout, confirmation is marked `status = "used"`.
+### Covered By Tests
+- `backend/tests/test_security_hardening.py`
 
 ---
 
-## 8. Inventory Locking & Safe Rollbacks
+## 6. Single-Host Inventory Locking & Rollback
 
-### Implementation
-- Preserved atomic file locking (`backend/app/services/file_lock.py`) using Windows `msvcrt.locking` and POSIX `fcntl.flock`.
-- **Two-Phase Inventory Commitment**:
-  - In-stock availability checked atomically.
-  - Decremented inside critical section.
-  - In the event of downstream payment gateway failure or integrity errors, inventory is automatically restored via `increment_inventory`.
+### Implementation (`app/services/file_lock.py`, `app/services/catalog_service.py`, `app/services/checkout_service.py`)
+- Uses atomic lockfile creation (`os.O_CREAT | os.O_EXCL | os.O_WRONLY`) on `data/products.json.lock` with transient Windows `WinError 32` (`ERROR_SHARING_VIOLATION`) retry handling, `psutil` PID liveness checks for stale-lock recovery, and atomic `os.replace` writes.
+- Database unique constraints (`orders.cart_id`, `orders.payment_id`, `payment_orders.razorpay_order_id`, `webhook_events.event_id`) trigger rollback and inventory restoration (`increment_inventory`) on `IntegrityError` or unexpected checkout errors.
 
----
-
-## 9. Security Test Suite Matrix
-
-The security hardening test suite (`backend/tests/test_security_hardening.py`) validates every security control:
-
-| Test Case | Vulnerability / Control Verified |
-| :--- | :--- |
-| `test_auth_session_endpoint_issue_token` | Validates HMAC-SHA256 session token generation and format |
-| `test_auth_me_endpoint` | Verifies server-authoritative identity retrieval |
-| `test_missing_session_token_rejected_with_401` | Verifies all protected routes reject unauthenticated requests |
-| `test_forged_and_tampered_token_signature_rejected_with_401` | Verifies cryptographic rejection of tampered session tokens |
-| `test_expired_token_rejected_with_401` | Verifies expired session tokens cannot be used |
-| `test_client_cannot_impersonate_by_overriding_payload_customer_id` | Verifies client body customer_id cannot override authenticated token |
-| `test_cross_tenant_cart_manipulation_prevented` | Verifies full tenant isolation on cart operations (GET, POST, DELETE) |
-| `test_cross_tenant_order_manipulation_prevented` | Verifies tenant isolation on orders, tracking, status advancement, cancellation |
-| `test_cart_substitution_attack_rejected` | Verifies rejection when Razorpay order from ₹299 cart is applied to ₹8,998 cart |
-| `test_cross_customer_payment_order_usage_rejected` | Verifies Customer B cannot use Customer A's Razorpay payment intent |
-| `test_webhook_missing_signature_rejected` | Verifies rejection of unsigned Razorpay webhook requests |
-| `test_webhook_invalid_signature_rejected` | Verifies cryptographic signature verification on webhook endpoint |
-| `test_webhook_payment_captured_and_idempotency` | Verifies payment capture and deduplication of webhook replay attacks |
-| `test_webhook_refund_processed_restores_inventory` | Verifies webhook refund processing and automated inventory restocking |
-| `test_per_transaction_spending_limit` | Verifies enforcement of ₹10,000 per-transaction spend ceiling |
-| `test_daily_spending_limit` | Verifies enforcement of ₹25,000 daily spend ceiling |
-| `test_confirmation_gate_workflow_and_tamper_invalidation` | Verifies cart hash invalidation on mid-flight cart mutation |
+### Covered By Tests
+- `backend/tests/test_inventory_concurrency.py`
+- `backend/tests/test_checkout_api.py`
