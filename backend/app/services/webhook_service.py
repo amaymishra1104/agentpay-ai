@@ -125,13 +125,12 @@ def process_razorpay_webhook(
                     order.payment_status = "failed"
                     order.updated_at = now
 
-        elif event_type == "refund.processed":
-            if rzp_payment_id:
-                order = db.query(Order).filter(Order.payment_id == rzp_payment_id).first()
-                if order:
-                    order.payment_status = "refunded"
-                    order.status = "cancelled" if order.status in ("placed", "confirmed", "packed") else order.status
-                    order.updated_at = now
+        elif event_type == "refund.processed" and rzp_payment_id:
+            order = db.query(Order).filter(Order.payment_id == rzp_payment_id).first()
+            if order:
+                order.payment_status = "refunded"
+                order.status = "cancelled" if order.status in ("placed", "confirmed", "packed") else order.status
+                order.updated_at = now
 
         db.commit()
 

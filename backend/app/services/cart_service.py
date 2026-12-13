@@ -100,10 +100,9 @@ def evaluate_offers(cart_items: list[CartItem]) -> list[dict]:
             if len(matching_pids) >= 2:
                 is_applicable = True
 
-        elif offer_id == "offer_marathon_prep":
+        elif offer_id == "offer_marathon_prep" and len(matching_pids) >= 3:
             # Requires at least 3 distinct marathon prep items
-            if len(matching_pids) >= 3:
-                is_applicable = True
+            is_applicable = True
 
         if is_applicable:
             applicable_offers.append(offer)

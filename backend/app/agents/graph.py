@@ -628,22 +628,22 @@ def _inject_trusted_tool_arguments(
 
         safe_arguments["merchant_id"] = matched_merchant_id
 
-    elif tool_name in {
-        "add_to_cart",
-        "get_cart",
-        "update_cart_item",
-        "remove_from_cart",
-        "validate_cart",
-        "checkout_cart",
-        "get_order",
-        "get_order_tracking",
-    }:
-
+    elif (
+        tool_name
+        in {
+            "add_to_cart",
+            "get_cart",
+            "update_cart_item",
+            "remove_from_cart",
+            "validate_cart",
+            "checkout_cart",
+            "get_order",
+            "get_order_tracking",
+        }
+        and state.cart_id
+    ):
         # Never allow the LLM to select another customer's cart.
-        if state.cart_id:
-            safe_arguments["cart_id"] = (
-                state.cart_id
-            )
+        safe_arguments["cart_id"] = state.cart_id
 
     # Inject customer_id securely only into tools that support it
     if tool_name in {
