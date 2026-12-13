@@ -144,3 +144,18 @@ def test_verify_webhook_signature():
         assert verify_webhook_signature(payload.encode("utf-8"), valid_wh_sig) is True
         assert verify_webhook_signature(payload, "invalid_sig") is False
         assert verify_webhook_signature(payload, "") is False
+
+
+def test_verify_webhook_signature_rejects_when_secret_unconfigured(caplog):
+    payload = '{"event":"payment.captured"}'
+    forged_sig = hmac.new(
+        b"mock_webhook_secret",
+        payload.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+    settings = get_settings()
+    with caplog.at_level("WARNING", logger="agentpay"), patch.object(settings, "webhook_secret", None):
+        assert verify_webhook_signature(payload, forged_sig) is False
+
+    assert "WEBHOOK_SECRET is not configured" in caplog.text

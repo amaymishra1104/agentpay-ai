@@ -1,4 +1,13 @@
+import os
 from pathlib import Path
+
+os.environ.setdefault("ENVIRONMENT", "test")
+os.environ.setdefault("APP_ENV", "test")
+os.environ.setdefault("SESSION_SECRET", "test-session-secret-key-for-pytest-32chars")
+os.environ.setdefault("WEBHOOK_SECRET", "test-webhook-secret-key-for-pytest-32chars")
+os.environ.setdefault("RAZORPAY_KEY_ID", "")
+os.environ.setdefault("RAZORPAY_KEY_SECRET", "")
+
 import pytest
 
 from app.db.database import SessionLocal, init_db

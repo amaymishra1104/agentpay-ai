@@ -223,12 +223,21 @@ def verify_and_bind_payment_order(
 def verify_webhook_signature(payload_body: str | bytes, signature_header: str) -> bool:
     """
     Verify Razorpay webhook signature header using WEBHOOK_SECRET.
+
+    WEBHOOK_SECRET must match the webhook secret configured in the Razorpay dashboard.
+    Fails closed (returns False) when WEBHOOK_SECRET is not configured.
     """
     if not signature_header:
         return False
 
     settings = get_settings()
-    secret = settings.webhook_secret or "mock_webhook_secret"
+    secret = (settings.webhook_secret or "").strip()
+    if not secret:
+        logger.warning(
+            "Webhook signature rejected: WEBHOOK_SECRET is not configured. "
+            "Set WEBHOOK_SECRET to match the secret set in the Razorpay dashboard."
+        )
+        return False
 
     if isinstance(payload_body, str):
         payload_body = payload_body.encode("utf-8")
