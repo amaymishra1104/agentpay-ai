@@ -150,6 +150,10 @@ Every security claim above maps directly to automated tests in `backend/tests/` 
 
 ### Full Offline Backend Suite (`pytest -m "not live_groq" --cov=app`)
 
+- **CI (`backend` job):** 159 offline tests run on every push and pull request.
+- **CI (`live-groq` job):** 2 live Groq integration tests run on pushes to `main` when the `GROQ_API_KEY` repository secret is configured (and skip cleanly if empty, such as on forks).
+- **Locally:** run `pytest -m live_groq` with `GROQ_API_KEY` loaded from `backend/.env` (for example in PowerShell: `Get-Content .env | ForEach-Object { if ($_ -match '^GROQ_API_KEY=(.+)$') { $env:GROQ_API_KEY = $Matches[1].Trim().Trim('"') } }; pytest -m live_groq`).
+
 | Test Module | Scope | Test Count |
 | :--- | :--- | :---: |
 | `test_cart_api.py` | Cart CRUD, pricing/offer rules, inventory & merchant checks | 21 |
