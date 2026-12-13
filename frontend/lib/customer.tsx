@@ -12,6 +12,15 @@ import {
   API_BASE_URL,
 } from "./api";
 
+/**
+ * Demo Persona Switcher Context.
+ *
+ * Customers here are pre-seeded demo personas (matching data/customers.json)
+ * selected from the UI switcher rather than password-authenticated accounts.
+ * Selecting a persona requests an HMAC-signed session token from /auth/session,
+ * which proves which persona was selected and is what the backend uses to
+ * authorise every action.
+ */
 export interface DemoCustomer {
   id: string;
   name: string;

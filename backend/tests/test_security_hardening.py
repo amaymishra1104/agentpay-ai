@@ -47,17 +47,17 @@ def get_auth_headers(customer_id: str) -> dict:
 # ==============================================================================
 
 def test_auth_session_endpoint_issue_token():
-    res = client.post("/api/v1/auth/session", json={"customer_id": "c_sec_001"})
+    res = client.post("/api/v1/auth/session", json={"customer_id": "c_demo_001"})
     assert res.status_code == 200
     data = res.json()
-    assert data["customer_id"] == "c_sec_001"
+    assert data["customer_id"] == "c_demo_001"
     assert "access_token" in data
     assert data["token_type"] == "bearer"
     assert data["expires_in"] > 0
 
     # Verify token payload
     verified_payload = verify_session_token(data["access_token"])
-    assert verified_payload["customer_id"] == "c_sec_001"
+    assert verified_payload["customer_id"] == "c_demo_001"
 
 
 def test_auth_me_endpoint():

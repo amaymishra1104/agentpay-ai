@@ -1,9 +1,12 @@
 """
-Authentication & Server-Authoritative Identity Service.
+Authentication & Server-Authoritative Demo Persona Identity Service.
 
-Issues and cryptographically verifies HMAC-signed session tokens.
-Enforces that customer_id used for authorization is derived strictly from
-the verified token and never from untrusted client parameters.
+In this demo, customers are pre-seeded demo personas (defined in data/customers.json)
+selected from a frontend switcher rather than authenticated via passwords or an external
+identity provider. Once a valid persona is selected at POST /auth/session or /auth/token,
+this service issues an HMAC-SHA256 signed session token proving which persona was selected,
+and the backend uses that verified token to authorize every protected action (ignoring
+any untrusted customer_id fields in request payloads or tool arguments).
 """
 
 from __future__ import annotations
@@ -13,11 +16,72 @@ import hashlib
 import hmac
 import json
 import time
+from collections import deque
+from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from fastapi import Header, HTTPException, status
 
 from app.config import get_settings
+
+_DATA_DIR = Path(__file__).resolve().parents[3] / "data"
+
+
+def load_demo_customer_ids() -> set[str]:
+    """Load valid demo persona IDs from data/customers.json."""
+    customers_file = _DATA_DIR / "customers.json"
+    with customers_file.open("r", encoding="utf-8") as file:
+        customers = json.load(file)
+    return {str(c["id"]).strip() for c in customers if isinstance(c, dict) and c.get("id")}
+
+
+def is_valid_demo_customer(customer_id: str) -> bool:
+    """Return True when customer_id matches a persona in data/customers.json."""
+    normalized = str(customer_id).strip()
+    if not normalized:
+        return False
+    return normalized in load_demo_customer_ids()
+
+
+class InMemoryIPRateLimiter:
+    """
+    Simple thread-safe, in-memory sliding-window per-IP rate limiter.
+
+    Single-instance only: state lives in process memory and is not shared across
+    multiple worker processes or hosts.
+    """
+
+    def __init__(self, max_requests: int = 20, window_seconds: int = 60) -> None:
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self._hits: dict[str, deque[float]] = {}
+        self._lock = Lock()
+
+    def check_and_record(self, client_ip: str) -> tuple[bool, int]:
+        """
+        Check whether client_ip is within the allowed request quota and record the attempt.
+        Returns (allowed, retry_after_seconds).
+        """
+        now = time.monotonic()
+        cutoff = now - self.window_seconds
+        with self._lock:
+            timestamps = self._hits.setdefault(client_ip, deque())
+            while timestamps and timestamps[0] <= cutoff:
+                timestamps.popleft()
+            if len(timestamps) >= self.max_requests:
+                retry_after = max(1, int(self.window_seconds - (now - timestamps[0])) + 1)
+                return False, retry_after
+            timestamps.append(now)
+            return True, 0
+
+    def reset(self) -> None:
+        """Clear all recorded rate-limit buckets (intended for tests)."""
+        with self._lock:
+            self._hits.clear()
+
+
+auth_token_rate_limiter = InMemoryIPRateLimiter(max_requests=20, window_seconds=60)
 
 
 class AuthError(Exception):
