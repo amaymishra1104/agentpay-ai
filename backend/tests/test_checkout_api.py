@@ -1,20 +1,21 @@
 import os
+
 os.environ["DATABASE_URL"] = "sqlite:///./agentpay.db"
 
-import json
+import urllib.parse
 import uuid
 from unittest.mock import MagicMock, patch
+
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
-from app.services.catalog_service import _load_products
-from app.db.database import SessionLocal, init_db
-from app.db.models import Cart, CartItem, Order, OrderItem, PaymentOrder
 from app.agents.graph import build_buyer_graph
 from app.agents.state import BuyerAgentState
+from app.db.database import SessionLocal, init_db
+from app.db.models import Order, OrderItem, PaymentOrder
+from app.main import app
 from app.services.auth_service import create_session_token
-import urllib.parse
+from app.services.catalog_service import _load_products
 
 
 class ClientWrapper:
@@ -29,7 +30,7 @@ class ClientWrapper:
             if "customer_id=" in url:
                 parsed = urllib.parse.urlparse(url)
                 qs = urllib.parse.parse_qs(parsed.query)
-                if "customer_id" in qs and qs["customer_id"]:
+                if qs.get("customer_id"):
                     cust = qs["customer_id"][0]
             elif isinstance(kwargs.get("json"), dict) and kwargs["json"].get("customer_id"):
                 cust = kwargs["json"]["customer_id"]
@@ -285,7 +286,7 @@ def test_agent_get_order_status() -> None:
         "payment_method": "mock_upi",
         "customer_id": "c_demo_001"
     })
-    order_id = checkout_res.json()["order_id"]
+    assert checkout_res.status_code == 200
 
     state = BuyerAgentState(
         session_id="test-session-order",
@@ -348,6 +349,7 @@ def test_create_payment_order_endpoint_success_and_no_inventory_drain() -> None:
 def test_checkout_razorpay_verified_payment_flow() -> None:
     import hashlib
     import hmac
+
     from app.config import get_settings
 
     settings = get_settings()
@@ -521,6 +523,7 @@ def test_checkout_razorpay_missing_parameters_rejected() -> None:
 def test_razorpay_duplicate_payment_confirmation_idempotency() -> None:
     import hashlib
     import hmac
+
     from app.config import get_settings
     from app.services.catalog_service import increment_inventory
 

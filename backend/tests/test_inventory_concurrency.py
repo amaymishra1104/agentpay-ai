@@ -1,11 +1,17 @@
+import logging
 import multiprocessing as mp
 import os
 import time
 
 os.environ["DATABASE_URL"] = "sqlite:///./agentpay.db"
 
-import pytest
 from concurrent.futures import ThreadPoolExecutor
+from queue import Empty
+
+import pytest
+
+logger = logging.getLogger("agentpay")
+_WORKER_ERRORS = (OSError, TimeoutError, ValueError, RuntimeError, LookupError, TypeError, AssertionError)
 
 from app.services.catalog_service import (
     LOCK_FILE,
@@ -17,7 +23,6 @@ from app.services.catalog_service import (
     increment_inventory,
 )
 from app.services.file_lock import is_pid_running
-
 
 PRODUCT_ID = "ur_shoe_001"
 
@@ -81,7 +86,7 @@ def _multiprocess_inventory_worker(
             )
         )
 
-    except Exception as exc:
+    except _WORKER_ERRORS as exc:
         result_queue.put(
             (
                 os.getpid(),
@@ -122,7 +127,7 @@ def _pid_liveness_worker(
                 )
             )
 
-    except Exception as exc:
+    except _WORKER_ERRORS as exc:
         result_queue.put(
             (
                 os.getpid(),
@@ -182,7 +187,7 @@ def _rapid_lock_worker(
             )
         )
 
-    except Exception as exc:
+    except _WORKER_ERRORS as exc:
         result_queue.put(
             (
                 worker_id,
@@ -315,7 +320,7 @@ def test_concurrent_mutations_no_lost_updates():
                 None,
             )
 
-        except Exception as exc:
+        except _WORKER_ERRORS as exc:
             return (
                 index,
                 False,
@@ -410,7 +415,7 @@ def test_competing_decrement_single_stock():
                     None,
                 )
 
-            except Exception as exc:
+            except (ValueError, OSError, TimeoutError) as exc:
                 return (
                     "FAILED",
                     str(exc),
@@ -495,8 +500,6 @@ def test_rapid_same_process_lock_contention():
     num_workers = 10
     iterations_per_worker = 100
 
-    ctx = mp.get_context("spawn")
-
     # The actual lock contention is created by ThreadPoolExecutor
     # below. The process-style queue is not required for correctness;
     # this helper gives us a simple worker/result structure.
@@ -526,7 +529,7 @@ def test_rapid_same_process_lock_contention():
                 None,
             )
 
-        except Exception as exc:
+        except _WORKER_ERRORS as exc:
             return (
                 worker_id,
                 "FAILED",
@@ -700,7 +703,8 @@ def test_multiprocess_competing_decrement_single_stock():
                     )
                 )
 
-            except Exception:
+            except Empty as exc:
+                logger.debug("Timed out waiting for worker queue item: %s", exc)
                 continue
 
         if len(results) != num_processes:
@@ -842,17 +846,16 @@ def test_checkout_transaction_failure_rollback():
             side_effect=RuntimeError(
                 "Simulated DB commit crash"
             ),
+        ), pytest.raises(
+            RuntimeError,
+            match="Simulated DB commit crash",
         ):
-            with pytest.raises(
-                RuntimeError,
-                match="Simulated DB commit crash",
-            ):
-                checkout_service.checkout_cart(
-                    cart.id,
-                    "mock_upi",
-                    db,
-                    customer_id="customer_roll_01",
-                )
+            checkout_service.checkout_cart(
+                cart.id,
+                "mock_upi",
+                db,
+                customer_id="customer_roll_01",
+            )
 
     products_after_fail = _load_products()
 
@@ -939,13 +942,12 @@ def test_dead_pid_lock_recovery_and_live_lock_respect():
             with pytest.raises(
                 TimeoutError,
                 match="Timed out waiting for file lock",
+            ), file_lock(
+                LOCK_FILE,
+                timeout=0.25,
+                delay=0.01,
             ):
-                with file_lock(
-                    LOCK_FILE,
-                    timeout=0.25,
-                    delay=0.01,
-                ):
-                    pass
+                pass
 
             assert LOCK_FILE.exists()
 

@@ -1,17 +1,14 @@
 import os
+
 os.environ["DATABASE_URL"] = "sqlite:///./agentpay.db"
 
-import pytest
+import urllib.parse
+
 from fastapi.testclient import TestClient
-from datetime import datetime
 
 from app.main import app
-from app.db.database import SessionLocal
-from app.db.models import Order
-from app.services.catalog_service import _load_products
-
 from app.services.auth_service import create_session_token
-import urllib.parse
+from app.services.catalog_service import _load_products
 
 
 class ClientWrapper:
@@ -27,7 +24,7 @@ class ClientWrapper:
             if "customer_id=" in url:
                 parsed = urllib.parse.urlparse(url)
                 qs = urllib.parse.parse_qs(parsed.query)
-                if "customer_id" in qs and qs["customer_id"]:
+                if qs.get("customer_id"):
                     cust = qs["customer_id"][0]
             elif isinstance(kwargs.get("json"), dict) and kwargs["json"].get("customer_id"):
                 cust = kwargs["json"]["customer_id"]
@@ -41,9 +38,8 @@ class ClientWrapper:
 
     def post(self, url, *args, **kwargs):
         json_data = kwargs.get("json", {})
-        if url == "/api/v1/cart":
-            if isinstance(json_data, dict) and "customer_id" in json_data:
-                self.last_customer_id = json_data["customer_id"]
+        if url == "/api/v1/cart" and isinstance(json_data, dict) and "customer_id" in json_data:
+            self.last_customer_id = json_data["customer_id"]
         kwargs = self._auth_kwargs(url, kwargs)
         return self.client.post(url, *args, **kwargs)
 

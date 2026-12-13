@@ -1,10 +1,13 @@
 import os
+
 os.environ["DATABASE_URL"] = "sqlite:///./agentpay.db"
 
 import pytest
-from app.services import cart_service
+
 from app.db.database import SessionLocal, init_db
-from app.services.catalog_service import _load_products, _load_merchants
+from app.services import cart_service
+from app.services.catalog_service import _load_merchants, _load_products
+
 
 def test_merchant_validation_and_mismatch():
     init_db()

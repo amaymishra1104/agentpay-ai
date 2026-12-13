@@ -8,7 +8,12 @@ from app.schemas.catalog import (
 	RelatedProductsResponse,
 )
 from app.services.catalog_service import ProductNotFoundError, list_categories
-from app.tools.catalog_tools import compare_products, get_product, get_related_products, search_products
+from app.tools.catalog_tools import (
+	compare_products,
+	get_product,
+	get_related_products,
+	search_products,
+)
 
 router = APIRouter(prefix="/catalog", tags=["catalog"])
 

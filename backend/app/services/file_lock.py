@@ -1,18 +1,19 @@
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import time
 import uuid
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
 
 import psutil
 
-
 DEFAULT_TIMEOUT = 10.0
 DEFAULT_DELAY = 0.01
+logger = logging.getLogger("agentpay")
 
 # Windows can briefly refuse access to a file while another thread/process
 # has an open handle. This is specifically ERROR_SHARING_VIOLATION (32).
@@ -431,6 +432,6 @@ def file_lock(
                     lock_path,
                 )
 
-        except Exception:
+        except OSError as exc:
             # Never hide the application's original exception.
-            pass
+            logger.debug("Lock cleanup skipped for %s: %s", lock_path, exc)

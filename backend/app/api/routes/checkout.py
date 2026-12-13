@@ -1,17 +1,15 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from datetime import datetime
+from sqlalchemy.orm import Session
 
 from app.db.database import get_db
 from app.db.models import Order
 from app.schemas.order import (
-    OrderSchema,
     OrderItemSchema,
-    TrackingSchema,
-    TrackingTimelineEvent,
-    ReturnRequestSchema,
+    OrderSchema,
     ReturnItemSchema,
+    ReturnRequestSchema,
+    TrackingSchema,
 )
 from app.services import auth_service, tracking_service
 

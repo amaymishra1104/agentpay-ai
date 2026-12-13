@@ -1,9 +1,10 @@
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+
 from sqlalchemy.orm import Session
 
-from app.db.models import Order, OrderItem, ReturnRequest, ReturnItem
-from app.services.catalog_service import increment_inventory, _load_products
+from app.db.models import Order, ReturnItem, ReturnRequest
+from app.services.catalog_service import _load_products, increment_inventory
 
 
 class OrderNotFoundError(Exception):
@@ -133,7 +134,7 @@ def advance_order_status(
             raise ValueError(f"Invalid next status state: {next_status}")
 
     # Set timestamps
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(UTC).replace(tzinfo=None)
     order.status = next_status
     order.updated_at = now
 
@@ -198,8 +199,8 @@ def cancel_order(order_id: str, db: Session, customer_id: str) -> Order:
     # Update states
     order.status = "cancelled"
     order.payment_status = "refunded"
-    order.cancelled_at = datetime.now(timezone.utc).replace(tzinfo=None)
-    order.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    order.cancelled_at = datetime.now(UTC).replace(tzinfo=None)
+    order.updated_at = datetime.now(UTC).replace(tzinfo=None)
 
     db.commit()
     return order
@@ -254,7 +255,7 @@ def request_return(
             # Check return window (fallback to 7 days if not defined)
             policy_days = getattr(policy, "days", 7) or 7
             delivery_date = order.delivered_at or order.created_at
-            if datetime.now(timezone.utc).replace(tzinfo=None) > delivery_date + timedelta(days=policy_days):
+            if datetime.now(UTC).replace(tzinfo=None) > delivery_date + timedelta(days=policy_days):
                 raise ValueError(f"The return period of {policy_days} days for this product has expired.")
 
     # Prevent duplicate returns on the same order item
@@ -271,8 +272,8 @@ def request_return(
         order_id=order_id,
         customer_id=order.customer_id,
         status="requested",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
 
     # Create ReturnItem
@@ -287,7 +288,7 @@ def request_return(
 
     # Update order state optionally
     order.status = "returned" if order.status != "returned" else order.status
-    order.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    order.updated_at = datetime.now(UTC).replace(tzinfo=None)
 
     db.commit()
     db.refresh(ret_req)

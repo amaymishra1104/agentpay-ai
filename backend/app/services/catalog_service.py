@@ -5,8 +5,6 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-from app.services.file_lock import file_lock
-
 from app.schemas.catalog import (
     AgentCatalogProduct,
     AvailabilityView,
@@ -21,7 +19,7 @@ from app.schemas.catalog import (
     RatingView,
     RelatedProductsResponse,
 )
-
+from app.services.file_lock import file_lock
 
 logger = logging.getLogger(__name__)
 
@@ -57,9 +55,9 @@ def _load_json(filename: str) -> list[dict]:
                 payload = json.load(file)
             break
 
-        except (PermissionError, json.JSONDecodeError) as exc:
+        except (PermissionError, json.JSONDecodeError):
             if attempt == max_retries - 1:
-                raise exc
+                raise
 
             time.sleep(0.05 * (attempt + 1))
 
@@ -322,30 +320,23 @@ def _matches_filters(
     ):
         return False
 
-    if params.in_stock is True:
-        if not (
-            product.available
-            and product.inventory_quantity > 0
-        ):
-            return False
+    if params.in_stock is True and not (
+        product.available and product.inventory_quantity > 0
+    ):
+        return False
 
-    if params.in_stock is False:
-        if (
-            product.available
-            and product.inventory_quantity > 0
-        ):
-            return False
+    if params.in_stock is False and (
+        product.available and product.inventory_quantity > 0
+    ):
+        return False
 
-    if (
+    return not (
         params.query
         and _relevance_score(
             product,
             params.query,
         ) <= 0
-    ):
-        return False
-
-    return True
+    )
 
 
 def search_products(
@@ -708,7 +699,7 @@ def decrement_inventory(
             not isinstance(quantity, int)
             or isinstance(quantity, bool)
         ):
-            raise ValueError(
+            raise TypeError(
                 f"Invalid inventory quantity for product "
                 f"{product_id}: {quantity}"
             )
@@ -816,7 +807,7 @@ def increment_inventory(
             not isinstance(quantity, int)
             or isinstance(quantity, bool)
         ):
-            raise ValueError(
+            raise TypeError(
                 f"Invalid inventory quantity for product "
                 f"{product_id}: {quantity}"
             )

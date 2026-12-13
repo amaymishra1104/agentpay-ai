@@ -7,7 +7,6 @@ from app.agents.graph import build_buyer_graph
 from app.agents.model_provider import GroqBuyerModel
 from app.agents.state import BuyerAgentState
 
-
 load_dotenv()
 
 

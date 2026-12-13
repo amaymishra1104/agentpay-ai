@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from typing import Any
 
 from groq import Groq
@@ -209,6 +210,10 @@ You do NOT need to ask the customer for their customer_id, merchant_id, or cart_
 If any tool requires `customer_id`, `merchant_id`, or `cart_id`, you must pass dummy placeholders (e.g., "default", "current", or "") because the application layer will automatically overwrite them with the correct secure values.
 Never ask the user for internal IDs. Simply proceed with the tool call.
 
+17. TOOL ARGUMENTS & OPTIONAL FIELDS
+When invoking tools, only pass arguments that the user has explicitly specified or that are required.
+Do NOT pass null, None, or empty placeholders for optional parameters (such as query, category, min_price, max_price, min_rating, etc.). If an optional parameter is not specified or not needed, omit it completely from the tool call.
+
 You are an agentic shopping assistant, not merely a text chatbot.
 Reason about the customer's goal and use the available tools when
 they are necessary.
@@ -262,11 +267,7 @@ they are necessary.
             except Exception as exc:
                 is_429 = False
                 class_name = exc.__class__.__name__
-                if "RateLimit" in class_name:
-                    is_429 = True
-                elif getattr(exc, "status_code", None) == 429:
-                    is_429 = True
-                elif "429" in str(exc) or "too many requests" in str(exc).lower():
+                if "RateLimit" in class_name or getattr(exc, "status_code", None) == 429 or "429" in str(exc) or "too many requests" in str(exc).lower():
                     is_429 = True
 
                 if is_429 and attempt < max_attempts - 1:
@@ -281,12 +282,12 @@ they are necessary.
                                 pass
                     
                     if retry_after is not None and retry_after > 5.0:
-                        raise exc
+                        raise
 
                     sleep_dur = retry_after if retry_after is not None else 1.5
                     time.sleep(sleep_dur)
                     continue
-                raise exc
+                raise
 
         if not response.choices:
             return ModelResponse(content="")
@@ -356,13 +357,26 @@ they are necessary.
                     f"Invalid tool definition without name: {tool}"
                 )
 
-            parameters = tool.get("parameters")
+            raw_parameters = tool.get("parameters")
 
-            if not parameters:
+            if not raw_parameters:
                 parameters = {
                     "type": "object",
                     "properties": {},
                 }
+            else:
+                parameters = deepcopy(raw_parameters)
+
+            properties = parameters.get("properties")
+            if isinstance(properties, dict):
+                required_props = set(parameters.get("required") or [])
+                for prop_name, prop_def in properties.items():
+                    if isinstance(prop_def, dict) and prop_name not in required_props:
+                        prop_type = prop_def.get("type")
+                        if isinstance(prop_type, str) and prop_type != "null":
+                            prop_def["type"] = [prop_type, "null"]
+                        elif isinstance(prop_type, list) and "null" not in prop_type:
+                            prop_def["type"] = list(prop_type) + ["null"]
 
             converted.append(
                 {
@@ -394,7 +408,7 @@ they are necessary.
             parsed = json.loads(arguments)
 
             if not isinstance(parsed, dict):
-                raise ValueError(
+                raise TypeError(
                     "Groq tool arguments must decode "
                     "to a JSON object."
                 )

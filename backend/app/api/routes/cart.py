@@ -1,23 +1,26 @@
 import json
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.api.routes.checkout import map_order_to_schema
 from app.db.database import get_db
 from app.schemas.cart import (
-    CartSchema,
+    AppliedOfferSchema,
     CartCreateRequest,
     CartItemAddRequest,
-    CartItemUpdateRequest,
-    CartValidationResponse,
     CartItemSchema,
-    AppliedOfferSchema,
+    CartItemUpdateRequest,
+    CartSchema,
+    CartValidationResponse,
     ConfirmationResponseSchema,
 )
+from app.schemas.order import CheckoutRequest, OrderSchema
 from app.schemas.payment import (
     CreatePaymentOrderRequest,
     CreatePaymentOrderResponse,
 )
-from app.schemas.order import OrderSchema, CheckoutRequest
 from app.services import (
     auth_service,
     cart_service,
@@ -27,9 +30,9 @@ from app.services import (
     spending_limit_service,
 )
 from app.services.catalog_service import ProductNotFoundError
-from app.api.routes.checkout import map_order_to_schema
 
 router = APIRouter(prefix="/cart", tags=["cart"])
+logger = logging.getLogger("agentpay")
 
 
 def map_cart_to_schema(cart) -> CartSchema:
@@ -50,7 +53,8 @@ def map_cart_to_schema(cart) -> CartSchema:
 
     try:
         offers = json.loads(cart.applied_offers_json)
-    except Exception:
+    except (json.JSONDecodeError, TypeError) as exc:
+        logger.warning("Failed to parse applied_offers_json for cart %s: %s", cart.id, exc)
         offers = []
 
     applied_offers = [AppliedOfferSchema(**o) for o in offers]

@@ -1,7 +1,24 @@
-from app.db.database import SessionLocal
-from app.services import checkout_service, tracking_service
+import logging
+
+from sqlalchemy.exc import SQLAlchemyError
+
 from app.api.routes.checkout import map_order_to_schema
+from app.db.database import SessionLocal
 from app.db.models import Order
+from app.services import checkout_service, tracking_service
+from app.services.razorpay_service import RazorpayServiceError
+
+logger = logging.getLogger("agentpay")
+_TOOL_EXECUTION_ERRORS = (
+    ValueError,
+    PermissionError,
+    LookupError,
+    tracking_service.OrderNotFoundError,
+    RazorpayServiceError,
+    SQLAlchemyError,
+    OSError,
+    TimeoutError,
+)
 
 
 def checkout_cart(cart_id: str, payment_method: str = "mock_upi", customer_id: str | None = None) -> dict:
@@ -28,8 +45,9 @@ def checkout_cart(cart_id: str, payment_method: str = "mock_upi", customer_id: s
                 customer_id=customer_id,
             )
             return map_order_to_schema(order).model_dump()
-        except Exception as exc:
-            raise ValueError(f"Checkout failed: {exc}")
+        except _TOOL_EXECUTION_ERRORS as exc:
+            logger.warning("Agent tool checkout_cart failed for cart %s: %s", cart_id, exc)
+            raise ValueError(f"Checkout failed: {exc}") from exc
 
 
 def get_order(order_id: str | None = None, cart_id: str | None = None, customer_id: str | None = None) -> dict:
@@ -129,8 +147,9 @@ def get_order_tracking(order_id: str | None = None, customer_id: str | None = No
 
         try:
             return tracking_service.get_order_tracking(order_id, db, customer_id)
-        except Exception as exc:
-            raise ValueError(f"Tracking query failed: {exc}")
+        except _TOOL_EXECUTION_ERRORS as exc:
+            logger.warning("Agent tool get_order_tracking failed for order %s: %s", order_id, exc)
+            raise ValueError(f"Tracking query failed: {exc}") from exc
 
 
 def cancel_order(order_id: str, customer_id: str | None = None) -> dict:
@@ -151,8 +170,9 @@ def cancel_order(order_id: str, customer_id: str | None = None) -> dict:
         try:
             order = tracking_service.cancel_order(order_id, db, customer_id)
             return map_order_to_schema(order).model_dump()
-        except Exception as exc:
-            raise ValueError(f"Cancellation failed: {exc}")
+        except _TOOL_EXECUTION_ERRORS as exc:
+            logger.warning("Agent tool cancel_order failed for order %s: %s", order_id, exc)
+            raise ValueError(f"Cancellation failed: {exc}") from exc
 
 
 def request_return(
@@ -196,5 +216,6 @@ def request_return(
                 "created_at": ret_req.created_at.isoformat(),
                 "updated_at": ret_req.updated_at.isoformat(),
             }
-        except Exception as exc:
-            raise ValueError(f"Return request failed: {exc}")
+        except _TOOL_EXECUTION_ERRORS as exc:
+            logger.warning("Agent tool request_return failed for order %s: %s", order_id, exc)
+            raise ValueError(f"Return request failed: {exc}") from exc

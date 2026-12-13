@@ -1,12 +1,14 @@
 import os
+
 os.environ["DATABASE_URL"] = "sqlite:///./agentpay.db"
 
-import pytest
+from datetime import UTC
+
 from fastapi.testclient import TestClient
 
-from app.main import app
-from app.db.models import Cart, Order, OrderItem, ReturnRequest, ReturnItem
 from app.db.database import SessionLocal, init_db
+from app.db.models import Cart, Order, OrderItem, ReturnItem, ReturnRequest
+from app.main import app
 from app.services.auth_service import create_session_token
 
 client = TestClient(app)
@@ -119,8 +121,8 @@ def test_customer_isolation_and_missing_id():
         assert res.status_code == 200
 
         # 5. Test POST /order/{order_id}/return isolation
-        from datetime import datetime, timezone
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        from datetime import datetime
+        now = datetime.now(UTC).replace(tzinfo=None)
 
         db_session.query(OrderItem).filter(OrderItem.order_id == "ord_cust_a_deliv").delete()
         db_session.query(Order).filter(Order.order_id == "ord_cust_a_deliv").delete()

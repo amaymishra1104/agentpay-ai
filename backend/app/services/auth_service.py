@@ -86,17 +86,14 @@ auth_token_rate_limiter = InMemoryIPRateLimiter(max_requests=20, window_seconds=
 
 class AuthError(Exception):
     """Base exception for authentication errors."""
-    pass
 
 
 class InvalidTokenError(AuthError):
     """Raised when a session token is tampered, malformed, or invalid."""
-    pass
 
 
 class ExpiredTokenError(AuthError):
     """Raised when a session token has expired."""
-    pass
 
 
 def _b64encode(data: bytes) -> str:

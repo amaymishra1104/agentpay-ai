@@ -11,7 +11,9 @@ import hashlib
 import hmac
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -22,12 +24,10 @@ logger = logging.getLogger("agentpay")
 
 class RazorpayServiceError(Exception):
     """Base exception for Razorpay integration errors."""
-    pass
 
 
 class PaymentVerificationError(RazorpayServiceError):
     """Raised when Razorpay payment signature or order binding verification fails."""
-    pass
 
 
 def is_razorpay_configured() -> bool:
@@ -103,7 +103,7 @@ def create_razorpay_order(
     # Persist PaymentOrder in the database for payment-intent binding
     if db is not None:
         try:
-            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            now = datetime.now(UTC).replace(tzinfo=None)
             payment_order = PaymentOrder(
                 razorpay_order_id=result["razorpay_order_id"],
                 cart_id=bound_cart_id,
@@ -116,7 +116,7 @@ def create_razorpay_order(
             )
             db.add(payment_order)
             db.commit()
-        except Exception as exc:
+        except SQLAlchemyError as exc:
             logger.warning("Failed to persist PaymentOrder record: %s", exc)
             db.rollback()
 
@@ -215,7 +215,7 @@ def verify_and_bind_payment_order(
     # 6. Update payment order record
     payment_order.status = "captured"
     payment_order.razorpay_payment_id = razorpay_payment_id
-    payment_order.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    payment_order.updated_at = datetime.now(UTC).replace(tzinfo=None)
 
     return payment_order
 

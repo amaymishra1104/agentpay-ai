@@ -1,16 +1,16 @@
 import hashlib
 import hmac
-import os
 from unittest.mock import MagicMock, patch
+
 import pytest
 
 from app.config import get_settings
 from app.services.razorpay_service import (
+    RazorpayServiceError,
     create_razorpay_order,
+    is_razorpay_configured,
     verify_payment_signature,
     verify_webhook_signature,
-    is_razorpay_configured,
-    RazorpayServiceError,
 )
 
 
@@ -89,9 +89,11 @@ def test_create_razorpay_order_upstream_api_failure():
         mock_client = MagicMock()
         mock_client.order.create.side_effect = Exception("Razorpay API Timeout / 500")
 
-        with patch("razorpay.Client", return_value=mock_client):
-            with pytest.raises(RazorpayServiceError, match="Razorpay order creation failed"):
-                create_razorpay_order(amount_inr=100)
+        with (
+            patch("razorpay.Client", return_value=mock_client),
+            pytest.raises(RazorpayServiceError, match="Razorpay order creation failed"),
+        ):
+            create_razorpay_order(amount_inr=100)
 
 
 def test_verify_payment_signature_valid_and_invalid():

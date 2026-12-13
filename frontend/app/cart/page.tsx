@@ -280,24 +280,24 @@ export default function CartPage() {
     return defaultMsg;
   }
 
-  const dummyEmptyCart = (cartId: string | null): Cart => ({
-    cart_id: cartId || "",
-    merchant_id: "m_urbanrun",
-    customer_id: customerId,
-    currency: "INR",
-    items: [],
-    subtotal_inr: 0,
-    discount_inr: 0,
-    shipping_inr: 0,
-    total_inr: 0,
-    applied_offers: [],
-    status: "active",
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  });
-
   // Initialize or load cart on mount and when customer changes
   useEffect(() => {
+    const dummyEmptyCart = (cartId: string | null): Cart => ({
+      cart_id: cartId || "",
+      merchant_id: "m_urbanrun",
+      customer_id: customerId,
+      currency: "INR",
+      items: [],
+      subtotal_inr: 0,
+      discount_inr: 0,
+      shipping_inr: 0,
+      total_inr: 0,
+      applied_offers: [],
+      status: "active",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+
     async function initCart() {
       setLoading(true);
       setError(null);

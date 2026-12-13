@@ -1,14 +1,8 @@
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
-from app.tools.catalog_tools import (
-    compare_products,
-    get_cross_sell_recommendations,
-    get_product,
-    get_related_products,
-    search_products,
-)
 from app.tools.cart_tools import (
     add_to_cart,
     create_cart,
@@ -17,14 +11,20 @@ from app.tools.cart_tools import (
     update_cart_item,
     validate_cart,
 )
+from app.tools.catalog_tools import (
+    compare_products,
+    get_cross_sell_recommendations,
+    get_product,
+    get_related_products,
+    search_products,
+)
 from app.tools.payment_tools import (
+    cancel_order,
     checkout_cart,
     get_order,
     get_order_tracking,
-    cancel_order,
     request_return,
 )
-
 
 
 class BuyerToolError(Exception):

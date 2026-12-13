@@ -1,7 +1,7 @@
 """Deterministic cart tools reserved for future agent orchestration."""
 
-from app.db.database import SessionLocal
 from app.api.routes.cart import map_cart_to_schema
+from app.db.database import SessionLocal
 from app.services import cart_service
 from app.services.catalog_service import ProductNotFoundError
 

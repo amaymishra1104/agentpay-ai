@@ -12,7 +12,6 @@ from app.agents.state import BuyerAgentState
 from app.agents.tool_registry import get_buyer_tool_definitions
 from app.agents.tools import run_tool
 
-
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
@@ -618,13 +617,11 @@ def _inject_trusted_tool_arguments(
 
         if model_merchant_id:
             normalized_model_mid = str(model_merchant_id).lower().strip()
-            if normalized_model_mid.startswith("m_"):
-                normalized_model_mid = normalized_model_mid[2:]
+            normalized_model_mid = normalized_model_mid.removeprefix("m_")
 
             for k in merchants:
                 norm_k = k.lower().strip()
-                if norm_k.startswith("m_"):
-                    norm_k = norm_k[2:]
+                norm_k = norm_k.removeprefix("m_")
                 if norm_k == normalized_model_mid:
                     matched_merchant_id = k
                     break

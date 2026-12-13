@@ -1,5 +1,5 @@
-import pytest
-from app.agents.model import MockBuyerModel, ToolCall
+from app.agents.model import MockBuyerModel
+
 
 def test_mock_agent_order_disambiguation():
     model = MockBuyerModel()

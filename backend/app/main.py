@@ -1,11 +1,10 @@
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from contextlib import asynccontextmanager
-from app.db.database import Base, engine, init_db
 from app.api.routes import (
     agent,
     audit,
@@ -17,6 +16,7 @@ from app.api.routes import (
     webhooks,
 )
 from app.config import get_settings
+from app.db.database import init_db
 
 settings = get_settings()
 

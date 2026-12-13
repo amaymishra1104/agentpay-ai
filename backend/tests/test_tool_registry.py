@@ -4,7 +4,6 @@ from app.agents.tool_registry import (
     get_buyer_tool_names,
 )
 
-
 EXPECTED_TOOLS = {
     "search_products",
     "get_product",

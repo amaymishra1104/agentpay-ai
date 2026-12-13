@@ -1,9 +1,13 @@
+import logging
 from collections.abc import Generator
 
 from sqlalchemy import create_engine
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
+
+logger = logging.getLogger("agentpay")
 
 settings = get_settings()
 
@@ -22,7 +26,7 @@ class Base(DeclarativeBase):
 
 
 # Import model modules so their metadata is registered before create_all().
-from app.db import models  # noqa: F401,E402
+from app.db import models  # noqa: F401
 
 
 def init_db() -> None:
@@ -40,9 +44,8 @@ def init_db() -> None:
         ]:
             try:
                 conn.execute(text(f"ALTER TABLE orders ADD COLUMN {col} {col_type}"))
-            except Exception:
-                # Column already exists, ignore
-                pass
+            except SQLAlchemyError as exc:
+                logger.debug("Skipping ALTER TABLE orders ADD COLUMN %s: %s", col, exc)
 
         # Create unique indexes if needed
         indexes = [
@@ -54,8 +57,8 @@ def init_db() -> None:
         for idx_name, idx_sql in indexes:
             try:
                 conn.execute(text(idx_sql))
-            except Exception:
-                pass
+            except SQLAlchemyError as exc:
+                logger.debug("Skipping index creation %s: %s", idx_name, exc)
 
 init_db()
 

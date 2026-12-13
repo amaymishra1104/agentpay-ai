@@ -10,7 +10,8 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -20,7 +21,6 @@ from app.services import spending_limit_service
 
 class ConfirmationError(ValueError):
     """Raised when confirmation is missing, expired, mismatched, or invalidated."""
-    pass
 
 
 def compute_cart_hash(cart: Cart) -> str:
@@ -77,7 +77,7 @@ def request_cart_confirmation(
     spending_limit_service.check_daily_spend_limit(customer_id, cart.total_inr, db)
 
     settings = get_settings()
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(UTC).replace(tzinfo=None)
     expires_at = now + timedelta(seconds=settings.confirmation_expiry_seconds)
 
     cart_hash = compute_cart_hash(cart)
@@ -133,7 +133,7 @@ def verify_order_confirmation(
     if confirmation.status != "approved":
         raise ConfirmationError(f"Confirmation is not active (status: {confirmation.status}).")
 
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(UTC).replace(tzinfo=None)
     if now > confirmation.expires_at:
         confirmation.status = "expired"
         db.commit()

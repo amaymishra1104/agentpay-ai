@@ -1,3 +1,12 @@
+"""
+Multi-process file-lock stress test helper.
+
+Run from the ``backend`` directory:
+    python -m scripts.mp_lock_stress
+or:
+    PYTHONPATH=. python scripts/mp_lock_stress.py
+"""
+
 from __future__ import annotations
 
 import multiprocessing as mp
@@ -6,7 +15,6 @@ import time
 from pathlib import Path
 
 from app.services.file_lock import file_lock
-
 
 TEMP_DIR = Path("C:/Users/Amay/AppData/Local/Temp")
 
@@ -26,7 +34,6 @@ def worker(
     worker_id: int,
     start_event,
 ) -> None:
-    from app.services.file_lock import file_lock
 
     pid = os.getpid()
     started = time.monotonic()
@@ -144,8 +151,8 @@ def worker(
                 ),
                 encoding="utf-8",
             )
-        except Exception:
-            pass
+        except OSError as write_exc:
+            log(f"CRASH_RESULT_WRITE_FAILED {type(write_exc).__name__}: {write_exc}")
 
         raise
 

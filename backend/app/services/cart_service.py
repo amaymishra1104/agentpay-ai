@@ -2,13 +2,18 @@
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+
 from sqlalchemy.orm import Session
 
 from app.db.models import Cart, CartItem
 from app.policies.shipping_policy import ShippingPolicy
-from app.services.catalog_service import _load_products, _load_merchants, ProductNotFoundError
+from app.services.catalog_service import (
+    ProductNotFoundError,
+    _load_merchants,
+    _load_products,
+)
 
 
 class CartNotFoundError(ValueError):
@@ -182,7 +187,7 @@ def recalculate_cart(cart: Cart) -> None:
     cart.discount_inr = round(discount_paise / 100.0)
     cart.shipping_inr = shipping_inr
     cart.total_inr = round(total_paise / 100.0)
-    cart.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    cart.updated_at = datetime.now(UTC).replace(tzinfo=None)
 
 
 def create_cart(merchant_id: str, customer_id: str, db: Session) -> Cart:
@@ -214,8 +219,8 @@ def create_cart(merchant_id: str, customer_id: str, db: Session) -> Cart:
         shipping_inr=0,
         total_inr=0,
         applied_offers_json="[]",
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        updated_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(UTC).replace(tzinfo=None),
+        updated_at=datetime.now(UTC).replace(tzinfo=None),
     )
     db.add(cart)
     recalculate_cart(cart)

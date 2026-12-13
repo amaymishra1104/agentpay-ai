@@ -3,7 +3,6 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-
 BUYER_TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "search_products",

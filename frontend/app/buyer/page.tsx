@@ -137,19 +137,19 @@ const starterPrompts = [
   "What are today's best-value options?",
 ];
 
+const DEFAULT_WELCOME_MESSAGE: Message = {
+  id: "welcome",
+  role: "assistant",
+  content:
+    "Hi! I'm your AgentPay shopping agent. Tell me what you're looking for, your budget, or what you're trying to accomplish.",
+};
+
 export default function BuyerPage() {
   const { customerId, getSessionId } = useCustomer();
   const [input, setInput] = useState("");
   const [sessionId, setSessionId] = useState<string>("");
 
-  const defaultWelcomeMessage: Message = {
-    id: "welcome",
-    role: "assistant",
-    content:
-      "Hi! I'm your AgentPay shopping agent. Tell me what you're looking for, your budget, or what you're trying to accomplish.",
-  };
-
-  const [messages, setMessages] = useState<Message[]>([defaultWelcomeMessage]);
+  const [messages, setMessages] = useState<Message[]>([DEFAULT_WELCOME_MESSAGE]);
 
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(false);
@@ -201,47 +201,41 @@ export default function BuyerPage() {
     } catch {}
   }, []);
 
-  useEffect(() => {
-    const activeSessionId = getSessionId();
-    setSessionId(activeSessionId);
+  const loadExistingCart = useCallback(async (activeSessionId: string) => {
+    const storedCartId = getStoredCartId(activeSessionId, customerId);
 
-    // 1. Immediately restore cached conversation from sessionStorage for this customer/session
-    const cachedConversation = window.sessionStorage.getItem(
-      `${CONVERSATION_STORAGE_KEY_PREFIX}${activeSessionId}`
-    );
-    if (cachedConversation) {
-      try {
-        const parsedMessages: Message[] = JSON.parse(cachedConversation);
-        if (Array.isArray(parsedMessages) && parsedMessages.length > 0) {
-          setMessages(parsedMessages);
-          const latestAssistant = [...parsedMessages]
-            .reverse()
-            .find((m) => m.role === "assistant" && m.products && m.products.length > 0);
-          if (latestAssistant && latestAssistant.products) {
-            setProducts(latestAssistant.products);
-          } else {
-            setProducts([]);
-          }
-        } else {
-          setMessages([defaultWelcomeMessage]);
-          setProducts([]);
-        }
-      } catch (e) {
-        console.error("Failed to parse cached conversation:", e);
-        setMessages([defaultWelcomeMessage]);
-        setProducts([]);
-      }
-    } else {
-      setMessages([defaultWelcomeMessage]);
-      setProducts([]);
+    if (!storedCartId) {
+      setCart(null);
+      return;
     }
 
-    // 2. Load cart and synchronize from backend
-    void loadExistingCart(activeSessionId);
-    void restoreSessionFromBackend(activeSessionId);
-  }, [customerId, getSessionId]);
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/cart/${storedCartId}`,
+        { headers: getAuthHeaders() }
+      );
 
-  async function restoreSessionFromBackend(activeSessionId: string) {
+      if (!response.ok) {
+        if (response.status === 404 || response.status === 403) {
+          clearStoredCartId(activeSessionId, customerId);
+          setCart(null);
+        }
+        return;
+      }
+
+      const data: Cart = await response.json();
+      if (data.status === "checked_out") {
+        clearStoredCartId(activeSessionId, customerId);
+        setCart(null);
+        return;
+      }
+      setCart(data);
+    } catch (error) {
+      console.error("Failed to restore AgentPay cart:", error);
+    }
+  }, [customerId, getAuthHeaders]);
+
+  const restoreSessionFromBackend = useCallback(async (activeSessionId: string) => {
     try {
       const res = await fetch(
         `${API_BASE_URL}/agent/sessions/${activeSessionId}`,
@@ -304,41 +298,47 @@ export default function BuyerPage() {
     } catch (err) {
       console.error("Failed to restore session history from backend:", err);
     }
-  }
+  }, [customerId, getAuthHeaders, loadExistingCart]);
 
-  async function loadExistingCart(activeSessionId: string) {
-    const storedCartId = getStoredCartId(activeSessionId, customerId);
+  useEffect(() => {
+    const activeSessionId = getSessionId();
+    setSessionId(activeSessionId);
 
-    if (!storedCartId) {
-      setCart(null);
-      return;
-    }
-
-    try {
-      const response = await fetch(
-        `${API_BASE_URL}/cart/${storedCartId}`,
-        { headers: getAuthHeaders() }
-      );
-
-      if (!response.ok) {
-        if (response.status === 404 || response.status === 403) {
-          clearStoredCartId(activeSessionId, customerId);
-          setCart(null);
+    // 1. Immediately restore cached conversation from sessionStorage for this customer/session
+    const cachedConversation = window.sessionStorage.getItem(
+      `${CONVERSATION_STORAGE_KEY_PREFIX}${activeSessionId}`
+    );
+    if (cachedConversation) {
+      try {
+        const parsedMessages: Message[] = JSON.parse(cachedConversation);
+        if (Array.isArray(parsedMessages) && parsedMessages.length > 0) {
+          setMessages(parsedMessages);
+          const latestAssistant = [...parsedMessages]
+            .reverse()
+            .find((m) => m.role === "assistant" && m.products && m.products.length > 0);
+          if (latestAssistant && latestAssistant.products) {
+            setProducts(latestAssistant.products);
+          } else {
+            setProducts([]);
+          }
+        } else {
+          setMessages([DEFAULT_WELCOME_MESSAGE]);
+          setProducts([]);
         }
-        return;
+      } catch (e) {
+        console.error("Failed to parse cached conversation:", e);
+        setMessages([DEFAULT_WELCOME_MESSAGE]);
+        setProducts([]);
       }
-
-      const data: Cart = await response.json();
-      if (data.status === "checked_out") {
-        clearStoredCartId(activeSessionId, customerId);
-        setCart(null);
-        return;
-      }
-      setCart(data);
-    } catch (error) {
-      console.error("Failed to restore AgentPay cart:", error);
+    } else {
+      setMessages([DEFAULT_WELCOME_MESSAGE]);
+      setProducts([]);
     }
-  }
+
+    // 2. Load cart and synchronize from backend
+    void loadExistingCart(activeSessionId);
+    void restoreSessionFromBackend(activeSessionId);
+  }, [customerId, getSessionId, loadExistingCart, restoreSessionFromBackend]);
 
   async function refreshCart(cartId: string) {
     const response = await fetch(

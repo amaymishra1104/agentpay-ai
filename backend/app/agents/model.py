@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import ast
 import json
+import logging
 import re
 from dataclasses import dataclass
 from typing import Any
+
+logger = logging.getLogger("agentpay")
 
 
 @dataclass
@@ -144,7 +147,6 @@ class MockBuyerModel(BuyerModel):
                     try:
                         content = m.get("content", "")
                         if isinstance(content, str):
-                            import json
                             parsed = json.loads(content)
                         else:
                             parsed = content
@@ -153,8 +155,8 @@ class MockBuyerModel(BuyerModel):
                                 return parsed["order_id"]
                             if "orders" in parsed and isinstance(parsed["orders"], list) and parsed["orders"]:
                                 return parsed["orders"][0]["order_id"]
-                    except Exception:
-                        pass
+                    except (json.JSONDecodeError, TypeError, KeyError, IndexError) as exc:
+                        logger.debug("Skipping unparseable order tool result: %s", exc)
             return None
 
         latest_order_id = get_latest_order_id()
@@ -174,18 +176,26 @@ class MockBuyerModel(BuyerModel):
         is_status_query = any(phrase in user_message_clean for phrase in ("status of my", "order status", "my order status", "what is my order"))
 
         # Cancellation confirmation check
-        if is_cancel_query and any(word in user_message_clean for word in ("yes", "confirm", "proceed", "cancel it")) and "cancel" in latest_assistant_content:
-            if latest_order_id:
-                return ModelResponse(
-                    tool_calls=[ToolCall(tool_name="cancel_order", arguments={"order_id": latest_order_id})]
-                )
+        if (
+            is_cancel_query
+            and any(word in user_message_clean for word in ("yes", "confirm", "proceed", "cancel it"))
+            and "cancel" in latest_assistant_content
+            and latest_order_id
+        ):
+            return ModelResponse(
+                tool_calls=[ToolCall(tool_name="cancel_order", arguments={"order_id": latest_order_id})]
+            )
 
         # Return confirmation check
-        if is_return_query and any(word in user_message_clean for word in ("yes", "confirm", "proceed", "return it")) and "return" in latest_assistant_content:
-            if latest_order_id:
-                return ModelResponse(
-                    tool_calls=[ToolCall(tool_name="request_return", arguments={"order_id": latest_order_id, "product_id": "ur_audio_001", "quantity": 1})]
-                )
+        if (
+            is_return_query
+            and any(word in user_message_clean for word in ("yes", "confirm", "proceed", "return it"))
+            and "return" in latest_assistant_content
+            and latest_order_id
+        ):
+            return ModelResponse(
+                tool_calls=[ToolCall(tool_name="request_return", arguments={"order_id": latest_order_id, "product_id": "ur_audio_001", "quantity": 1})]
+            )
 
         if is_cancel_query:
             if self._has_tool_result_after_latest_user(messages, "cancel_order"):
@@ -358,8 +368,8 @@ class MockBuyerModel(BuyerModel):
                         if isinstance(args, str):
                             try:
                                 args = json.loads(args)
-                            except Exception:
-                                pass
+                            except (json.JSONDecodeError, TypeError) as exc:
+                                logger.debug("Ignoring malformed tool call arguments: %s", exc)
                         if isinstance(args, dict) and "product_id" in args:
                             product_id = args["product_id"]
                             break
@@ -370,8 +380,8 @@ class MockBuyerModel(BuyerModel):
                             if isinstance(parsed, dict) and parsed.get("items"):
                                 product_id = parsed["items"][-1].get("product_id")
                                 break
-                        except Exception:
-                            pass
+                        except (json.JSONDecodeError, TypeError, KeyError, IndexError, AttributeError) as exc:
+                            logger.debug("Ignoring unparseable cart tool result: %s", exc)
                 if not product_id and product_ids:
                     product_id = product_ids[0]
 
@@ -385,8 +395,8 @@ class MockBuyerModel(BuyerModel):
                                 parsed = json.loads(content) if isinstance(content, str) else content
                                 if isinstance(parsed, dict) and parsed.get("items"):
                                     product_id = parsed["items"][0].get("product_id")
-                            except Exception:
-                                pass
+                            except (json.JSONDecodeError, TypeError, KeyError, IndexError, AttributeError) as exc:
+                                logger.debug("Ignoring unparseable tool result items: %s", exc)
                         if product_id:
                             break
 

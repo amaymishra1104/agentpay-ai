@@ -1,17 +1,27 @@
 import os
+
 os.environ["DATABASE_URL"] = "sqlite:///./agentpay.db"
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
-from app.db.models import Cart, CartItem, Order, OrderItem
-from app.db.database import SessionLocal, init_db
-from app.agents.graph import build_buyer_graph
 from app.agents.state import BuyerAgentState
-from app.tools.cart_tools import get_cart, add_to_cart, remove_from_cart, update_cart_item
-from app.tools.payment_tools import get_order, get_order_tracking, cancel_order, request_return, checkout_cart
+from app.db.database import SessionLocal, init_db
+from app.db.models import Cart, CartItem, Order, OrderItem
+from app.main import app
 from app.services.auth_service import create_session_token
+from app.tools.cart_tools import (
+    add_to_cart,
+    get_cart,
+    remove_from_cart,
+    update_cart_item,
+)
+from app.tools.payment_tools import (
+    cancel_order,
+    get_order,
+    get_order_tracking,
+    request_return,
+)
 
 client = TestClient(app)
 

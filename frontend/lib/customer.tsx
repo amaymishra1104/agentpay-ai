@@ -7,7 +7,6 @@ import {
   getStoredCartId,
   setStoredCartId,
   clearStoredCartId,
-  getStoredSessionToken,
   setStoredSessionToken,
   API_BASE_URL,
 } from "./api";

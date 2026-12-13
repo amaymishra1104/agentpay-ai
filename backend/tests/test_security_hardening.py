@@ -3,19 +3,28 @@ import hmac
 import json
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock, patch
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.config import get_settings
 from app.db.database import SessionLocal, init_db
-from app.db.models import Cart, CartItem, Order, OrderItem, PaymentOrder, WebhookEvent, OrderConfirmation
+from app.db.models import (
+    Cart,
+    CartItem,
+    Order,
+    OrderConfirmation,
+    OrderItem,
+    PaymentOrder,
+    WebhookEvent,
+)
 from app.main import app
 from app.services.auth_service import create_session_token, verify_session_token
-from app.services.catalog_service import _load_products, increment_inventory, decrement_inventory
-from app.services.confirmation_service import compute_cart_hash, request_cart_confirmation, verify_order_confirmation
+from app.services.catalog_service import (
+    increment_inventory,
+)
 
 client = TestClient(app)
 
@@ -227,7 +236,7 @@ def test_cart_substitution_attack_rejected():
     # Generate signature for Cart 1's payment order
     rzp_payment_id = f"pay_sub_{uuid.uuid4().hex[:8]}"
     msg = f"{rzp_order_id_1}|{rzp_payment_id}"
-    valid_sig = hmac.new("rzp_test_secret_placeholder".encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()
+    valid_sig = hmac.new(b"rzp_test_secret_placeholder", msg.encode("utf-8"), hashlib.sha256).hexdigest()
 
     # Attempt to checkout Cart 2 using Cart 1's payment order!
     checkout_res = client.post(
@@ -260,7 +269,7 @@ def test_cross_customer_payment_order_usage_rejected():
 
     rzp_payment_id = f"pay_x_{uuid.uuid4().hex[:8]}"
     msg = f"{rzp_order_id}|{rzp_payment_id}"
-    sig = hmac.new("rzp_test_secret_placeholder".encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()
+    sig = hmac.new(b"rzp_test_secret_placeholder", msg.encode("utf-8"), hashlib.sha256).hexdigest()
 
     checkout_res = client.post(
         f"/api/v1/cart/{cart_b}/checkout",
@@ -600,7 +609,7 @@ def test_confirmation_gate_expired_rejected():
     try:
         conf_record = db.query(OrderConfirmation).filter(OrderConfirmation.confirmation_id == conf_id).first()
         assert conf_record is not None
-        conf_record.expires_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=10)
+        conf_record.expires_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=10)
         db.commit()
     finally:
         db.close()

@@ -1,9 +1,11 @@
-from uuid import uuid4
 import urllib.parse
+from uuid import uuid4
+
+import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
 from app.config import get_settings
+from app.main import app
 from app.services.agent_session_service import get_messages
 from app.services.auth_service import create_session_token
 
@@ -20,7 +22,7 @@ class ClientWrapper:
             if "customer_id=" in url:
                 parsed = urllib.parse.urlparse(url)
                 qs = urllib.parse.parse_qs(parsed.query)
-                if "customer_id" in qs and qs["customer_id"]:
+                if qs.get("customer_id"):
                     cust = qs["customer_id"][0]
             elif isinstance(kwargs.get("json"), dict) and kwargs["json"].get("customer_id"):
                 cust = kwargs["json"]["customer_id"]
@@ -373,11 +375,9 @@ def test_groq_buyer_model_bounded_retry(monkeypatch):
     model = GroqBuyerModel()
     monkeypatch.setattr(model.client.chat.completions, "create", mock_create)
 
-    try:
+    with pytest.raises(DummyRateLimitError):
         model.invoke([{"role": "user", "content": "hi"}], [])
-    except Exception as exc:
-        assert call_count == 2
-        assert exc.__class__.__name__ == "DummyRateLimitError"
+    assert call_count == 2
 
 
 def test_groq_buyer_model_fail_fast_long_wait(monkeypatch):
@@ -409,11 +409,9 @@ def test_groq_buyer_model_fail_fast_long_wait(monkeypatch):
     model = GroqBuyerModel()
     monkeypatch.setattr(model.client.chat.completions, "create", mock_create)
 
-    try:
+    with pytest.raises(DummyRateLimitError):
         model.invoke([{"role": "user", "content": "hi"}], [])
-    except Exception as exc:
-        assert call_count == 1
-        assert exc.__class__.__name__ == "DummyRateLimitError"
+    assert call_count == 1
 
 
 def test_get_buyer_session_endpoint(monkeypatch):
@@ -461,4 +459,4 @@ def test_get_buyer_session_customer_permission_denied(monkeypatch):
     )
 
     res = client.get(f"/api/v1/agent/sessions/{identifier}?customer_id=c_customer_2")
-    assert res.status_code == 403
+    assert res.status_code == 403

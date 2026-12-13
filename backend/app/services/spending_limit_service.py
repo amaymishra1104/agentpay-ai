@@ -7,7 +7,8 @@ All monetary calculations are authoritative, derived from database-persisted ord
 
 from __future__ import annotations
 
-from datetime import datetime, time, timezone
+from datetime import UTC, datetime, time
+
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -17,7 +18,6 @@ from app.db.models import Order
 
 class SpendingLimitExceededError(ValueError):
     """Raised when a transaction exceeds the per-transaction or daily spending limit."""
-    pass
 
 
 def check_transaction_limit(amount_inr: int) -> None:
@@ -41,7 +41,7 @@ def get_customer_daily_spend_paise(customer_id: str, db: Session) -> int:
     Calculate the total spent by a customer for the current UTC day in paise.
     Excludes cancelled orders and refunded payments.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     start_of_day = datetime.combine(now.date(), time.min)
 
     # Query sum of total (stored in INR) for authoritative placed/confirmed/packed/shipped/delivered orders

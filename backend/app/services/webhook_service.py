@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -22,7 +23,6 @@ logger = logging.getLogger("agentpay")
 
 class WebhookVerificationError(ValueError):
     """Raised when webhook signature verification fails."""
-    pass
 
 
 def process_razorpay_webhook(
@@ -71,7 +71,7 @@ def process_razorpay_webhook(
             "event_type": event_type,
         }
 
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(UTC).replace(tzinfo=None)
     webhook_record = WebhookEvent(
         event_id=event_id,
         event_type=event_type,

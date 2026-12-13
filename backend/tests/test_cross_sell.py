@@ -1,9 +1,16 @@
 import os
+
 os.environ["DATABASE_URL"] = "sqlite:///./agentpay.db"
 
 import pytest
-from app.services.catalog_service import get_cross_sell_recommendations, ProductNotFoundError
-from app.tools.catalog_tools import get_cross_sell_recommendations as tool_get_cross_sell
+
+from app.services.catalog_service import (
+    ProductNotFoundError,
+    get_cross_sell_recommendations,
+)
+from app.tools.catalog_tools import (
+    get_cross_sell_recommendations as tool_get_cross_sell,
+)
 
 
 def test_cross_sell_recommendations_for_shoe():

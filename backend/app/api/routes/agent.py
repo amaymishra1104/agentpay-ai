@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import date, datetime
 from typing import Any
 
@@ -10,22 +11,21 @@ from app.agents.graph import build_buyer_graph
 from app.agents.model_provider import GroqBuyerModel
 from app.agents.state import BuyerAgentState
 from app.config import get_settings
-from app.services import auth_service
-from app.services.agent_session_service import (
-    get_session,
-    get_messages,
-    get_or_create_session,
-    save_message,
-    update_cart_id,
-)
 from app.schemas.agent import (
     AgentChatRequest,
     AgentChatResponse,
-    AgentToolResult,
     AgentMessageItem,
     AgentSessionResponse,
+    AgentToolResult,
 )
-import logging
+from app.services import auth_service
+from app.services.agent_session_service import (
+    get_messages,
+    get_or_create_session,
+    get_session,
+    save_message,
+    update_cart_id,
+)
 
 logger = logging.getLogger("agentpay")
 
@@ -255,11 +255,7 @@ def chat_with_buyer_agent(
         # Check if this is an upstream rate-limit exception
         is_429 = False
         class_name = exc.__class__.__name__
-        if "RateLimit" in class_name:
-            is_429 = True
-        elif getattr(exc, "status_code", None) == 429:
-            is_429 = True
-        elif "429" in str(exc) or "too many requests" in str(exc).lower():
+        if "RateLimit" in class_name or getattr(exc, "status_code", None) == 429 or "429" in str(exc) or "too many requests" in str(exc).lower():
             is_429 = True
 
         if is_429:
@@ -269,7 +265,7 @@ def chat_with_buyer_agent(
                 detail="Agent service is temporarily unavailable. The AI provider may be rate-limited. Please try again shortly.",
             ) from exc
 
-        logger.exception("Unhandled error in buyer agent: %s", str(exc))
+        logger.exception("Unhandled error in buyer agent")
         raise HTTPException(
             status_code=500,
             detail=(
@@ -333,4 +329,4 @@ def get_buyer_session(
             )
             for m in messages
         ],
-    )
+    )
