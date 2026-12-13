@@ -38,3 +38,5 @@ backups/
 *.lock
 *.db
 *.tsbuildinfo
+
+agentpay_full_session.md
